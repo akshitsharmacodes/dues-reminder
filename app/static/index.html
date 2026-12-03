@@ -71,7 +71,7 @@
   .err { color: var(--red); font-size: 14px; margin: 12px 4px 0; min-height: 1em; }
   .toast { position: fixed; left: 50%; top: 16px; transform: translate(-50%, -200%); background: color-mix(in srgb, var(--card) 85%, transparent);
            backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: 0 8px 30px rgba(0,0,0,.12); border-radius: 980px;
-           padding: 10px 20px; font-size: 15px; font-weight: 500; transition: transform .35s cubic-bezier(.32,.72,0,1); z-index: 40; }
+           padding: 10px 20px; font-size: 15px; font-weight: 500; max-width: 90vw; text-align: center; transition: transform .35s cubic-bezier(.32,.72,0,1); z-index: 40; }
   .toast.show { transform: translate(-50%, 0); }
   .center { min-height: 80vh; display: grid; place-items: center; text-align: center; }
   .center .card { text-align: left; margin: 28px 0 16px; }
@@ -142,6 +142,8 @@
   .sc-btn { height: 40px; border-radius: 6px; background: var(--sc-fg); color: var(--sc-bg); font-size: 14px; font-weight: 500; transition: opacity .15s; }
   .sc-btn:hover { opacity: .9; } .sc-btn:disabled { opacity: .5; }
   .sc-foot { margin-top: 16px; font-size: 12px; color: var(--sc-muted); }
+  .sc-foot.notice { margin-top: 8px; display: flex; gap: 8px; align-items: baseline; justify-content: center; line-height: 1.5; }
+  .dot.amber { flex: none; width: 6px; height: 6px; border-radius: 50%; background: #f59e0b; display: inline-block; }
 </style>
 </head>
 <body>
@@ -183,6 +185,7 @@
       <p class="err" id="ob-err" style="margin:0"></p>
     </form>
     <p class="sc-foot">Demo build: you sign in with just your email, with no password or OTP.</p>
+    <p class="sc-foot notice"><span class="dot amber"></span>Running on a free Render instance. After a period of inactivity, the first request can take up to ~50s while the server wakes up.</p>
   </div>
 </section>
 
@@ -253,7 +256,12 @@ let uid = localStorage.getItem("dues_uid"), filter = "", editing = null;
 async function api(path, opts = {}) {
   const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
   if (uid) headers["X-User-Id"] = uid;
-  const res = await fetch(path, { ...opts, headers });
+  // free-tier cold start: if the server is slow to answer, say so instead of looking frozen
+  const slow = setTimeout(() => toast("Waking up the free server, which can take up to ~50s…", 60000), 3000);
+  let res;
+  try { res = await fetch(path, { ...opts, headers }); }
+  catch { throw Object.assign(new Error("Can't reach the server. Check your connection and try again."), { code: "network" }); }
+  finally { clearTimeout(slow); if (toast.sticky) { $("#toast").classList.remove("show"); toast.sticky = false; } }
   if (res.status === 204) return null;
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -265,9 +273,9 @@ async function api(path, opts = {}) {
   return body;
 }
 
-function toast(msg) {
-  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
-  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2200);
+function toast(msg, ms = 2200) {
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show"); toast.sticky = ms > 2200;
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), ms);
 }
 
 // ---- onboarding ----
