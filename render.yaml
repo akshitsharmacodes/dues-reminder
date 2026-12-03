@@ -14,3 +14,11 @@ services:
         value: Dues <onboarding@resend.dev>
       - key: RESEND_API_KEY      # secret: Render asks for it in the dashboard; never committed
         sync: false
+      - key: SMTP_USER           # e.g. your Gmail address (needs a Google App Password)
+        sync: false
+      - key: SMTP_PASSWORD       # the 16-char Google App Password, NOT your Gmail password
+        sync: false
+      - key: BREVO_API_KEY       # optional: HTTPS email that works where SMTP ports are blocked
+        sync: false
+      - key: BREVO_SENDER        # a sender address verified in Brevo
+        sync: false

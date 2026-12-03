@@ -222,3 +222,10 @@ Secrets live in **environment variables**, never in the repo (`.env` is git-igno
 | `RUN_WORKER` | `1` runs the scheduler loop inside the web process (demo, because Render's free tier has no background workers) |
 
 `POST /v1/reminders/test` sends one reminder right away to the signed-in user.
+
+### Letting anyone receive test emails
+Resend's test sender only delivers to the Resend account owner. To let **any** reviewer get a real email, set one of these on Render (Environment tab, as secrets):
+- **Gmail SMTP:** `SMTP_USER` = your Gmail address, `SMTP_PASSWORD` = a Google **App Password** (Google Account → Security → 2-Step Verification → App passwords). Free, ~500/day. Some free hosts block outbound SMTP ports; if sending fails, use Brevo.
+- **Brevo (HTTPS):** `BREVO_API_KEY` + `BREVO_SENDER` (a sender address you've verified in Brevo). Free 300/day, no domain needed, and it works over HTTPS.
+
+The code picks the provider automatically: Brevo > SMTP > Resend > log-only.

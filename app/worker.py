@@ -43,8 +43,53 @@ class ResendNotifier(Notifier):
             raise RuntimeError(f"resend {r.status_code}: {r.text[:300]}")
 
 
+class SmtpNotifier(Notifier):
+    """Email via any SMTP server, e.g. Gmail with an App Password (free, ~500/day, reaches ANY address).
+    Note: many free hosts (incl. Render free tier) block outbound SMTP ports; then use BrevoNotifier (HTTPS)."""
+    def __init__(self, host: str, port: int, user: str, password: str, sender: str):
+        self.host, self.port, self.user, self.password, self.sender = host, port, user, password, sender
+
+    def send(self, user: User, channel: str, text: str) -> None:
+        if channel != "email":
+            return super().send(user, channel, text)
+        import smtplib
+        from email.message import EmailMessage
+        msg = EmailMessage()
+        msg["From"], msg["To"], msg["Subject"] = self.sender, user.email, "Payment reminder"
+        msg.set_content(text)
+        with smtplib.SMTP(self.host, self.port, timeout=15) as s:
+            s.starttls()
+            s.login(self.user, self.password)
+            s.send_message(msg)
+
+
+class BrevoNotifier(Notifier):
+    """Email via Brevo's HTTPS API (free 300/day). Only needs a verified SENDER address (no domain), so it
+    reaches any recipient, and it uses HTTPS, so it works where SMTP ports are blocked."""
+    def __init__(self, api_key: str, sender_email: str, sender_name: str = "Dues"):
+        self.api_key, self.sender_email, self.sender_name = api_key, sender_email, sender_name
+
+    def send(self, user: User, channel: str, text: str) -> None:
+        if channel != "email":
+            return super().send(user, channel, text)
+        import httpx
+        r = httpx.post("https://api.brevo.com/v3/smtp/email", timeout=10,
+                       headers={"api-key": self.api_key, "accept": "application/json"},
+                       json={"sender": {"name": self.sender_name, "email": self.sender_email},
+                             "to": [{"email": user.email}], "subject": "Payment reminder", "textContent": text})
+        if r.status_code >= 400:
+            raise RuntimeError(f"brevo {r.status_code}: {r.text[:300]}")
+
+
 def default_notifier() -> Notifier:
-    """Secrets come from the environment (Render dashboard / local shell), never from the repo."""
+    """Pick the email provider from environment variables (set in the Render dashboard / local .env, never
+    committed). Priority: Brevo (HTTPS, any recipient) > SMTP (e.g. Gmail) > Resend > log-only."""
+    if os.getenv("BREVO_API_KEY") and os.getenv("BREVO_SENDER"):
+        return BrevoNotifier(os.environ["BREVO_API_KEY"], os.environ["BREVO_SENDER"])
+    if os.getenv("SMTP_USER") and os.getenv("SMTP_PASSWORD"):
+        u = os.environ["SMTP_USER"]
+        return SmtpNotifier(os.getenv("SMTP_HOST", "smtp.gmail.com"), int(os.getenv("SMTP_PORT", "587")),
+                            u, os.environ["SMTP_PASSWORD"], os.getenv("SMTP_FROM", f"Dues <{u}>"))
     key = os.getenv("RESEND_API_KEY")
     return ResendNotifier(key, os.getenv("EMAIL_FROM", "Dues <onboarding@resend.dev>")) if key else Notifier()
 

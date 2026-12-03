@@ -204,3 +204,15 @@ def test_remind_minute_validated(env):
     c, _ = env
     assert c.post("/v1/users", json={"email": "m@example.com", "remind_minute": 60}).status_code == 422
     assert c.post("/v1/users", json={"email": "m@example.com", "remind_hour": 18, "remind_minute": 30}).status_code == 201
+
+
+def test_provider_priority(monkeypatch):
+    for k in ("BREVO_API_KEY", "BREVO_SENDER", "SMTP_USER", "SMTP_PASSWORD", "RESEND_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    assert type(worker.default_notifier()).__name__ == "Notifier"
+    monkeypatch.setenv("RESEND_API_KEY", "re_x")
+    assert isinstance(worker.default_notifier(), worker.ResendNotifier)
+    monkeypatch.setenv("SMTP_USER", "a@gmail.com"); monkeypatch.setenv("SMTP_PASSWORD", "p")
+    assert isinstance(worker.default_notifier(), worker.SmtpNotifier)
+    monkeypatch.setenv("BREVO_API_KEY", "k"); monkeypatch.setenv("BREVO_SENDER", "a@gmail.com")
+    assert isinstance(worker.default_notifier(), worker.BrevoNotifier)

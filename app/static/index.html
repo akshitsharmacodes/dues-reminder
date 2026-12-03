@@ -357,7 +357,7 @@ function signOut() { uid = null; localStorage.removeItem("dues_uid"); boot(); }
 $("#logout").onclick = signOut;
 $("#test-mail").onclick = async () => {
   try { const r = await api("/v1/reminders/test", { method: "POST" });
-        toast(r.provider === "resend" ? `Sent to ${r.sent_to}` : "No email key set: logged on server only"); }
+        toast(!r.provider.startsWith("log-only") ? `Sent to ${r.sent_to} via ${r.provider}` : "No email key set: logged on server only"); }
   catch (e) { toast(e.message); }
 };
 

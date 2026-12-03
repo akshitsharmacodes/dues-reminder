@@ -334,14 +334,16 @@ def upcoming(user: User = Depends(current_user), db: Session = Depends(get_db),
 @app.post("/v1/reminders/test")
 def send_test_reminder(user: User = Depends(current_user)):
     """Send one reminder right now to the signed-in user's email, so the demo can show a real delivery."""
-    from .worker import default_notifier, ResendNotifier
+    from .worker import default_notifier
     n = default_notifier()
     try:
         n.send(user, "email", "Test from Dues: this is how your salary and bill reminders will look.")
     except Exception as e:
         logging.getLogger("api").warning("test reminder failed: %s", e)
         raise ApiError(502, "send_failed", "Email provider rejected the message")
-    return {"sent_to": user.email, "provider": "resend" if isinstance(n, ResendNotifier) else "log-only (no RESEND_API_KEY)"}
+    cls = type(n).__name__
+    provider = "log-only (no email provider configured)" if cls == "Notifier" else cls.removesuffix("Notifier").lower()
+    return {"sent_to": user.email, "provider": provider}
 
 
 @app.on_event("startup")
