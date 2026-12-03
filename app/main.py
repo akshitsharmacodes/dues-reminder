@@ -1,11 +1,12 @@
 """REST API. Run: uvicorn app.main:app --reload  ->  docs at /docs"""
 from datetime import date, datetime
+from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -291,6 +292,12 @@ def upcoming(user: User = Depends(current_user), db: Session = Depends(get_db),
               "amount_paise": o.amount_paise, "due_date": r.due_date.isoformat(),
               "fire_at": r.fire_at.isoformat() + "Z"} for r, o in rows if r.due_date.toordinal() <= horizon]
     return {"items": items, "total_due_paise": sum({i["obligation_id"]: i["amount_paise"] for i in items}.values())}
+
+
+@app.get("/", include_in_schema=False)
+def ui():
+    """Minimal web UI: one static page that calls the /v1 API above (same origin, so no CORS)."""
+    return FileResponse(Path(__file__).parent / "static" / "index.html")
 
 
 @app.get("/healthz")
