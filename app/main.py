@@ -360,7 +360,8 @@ def maybe_start_worker():
 @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
 def ui():
     """Minimal web UI: one static page that calls the /v1 API above (same origin, so no CORS)."""
-    return FileResponse(Path(__file__).parent / "static" / "index.html")
+    # no-cache: browsers re-check the page on every load, so a deploy is picked up immediately
+    return FileResponse(Path(__file__).parent / "static" / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/healthz")
