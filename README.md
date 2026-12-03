@@ -5,7 +5,7 @@
 The product reminds a household to pay **staff salaries** (cook, cleaner, driver, dog-walker) and **monthly bills** (rent, electricity) on time. Alongside this write-up I have built a working backend in this repo. It has a REST API, a scheduler and sender worker, email delivery through Resend, a small web UI, and 26 automated tests.
 
 
-**Live demo:** https://dues-reminder.onrender.com (UI) · https://dues-reminder.onrender.com/docs (interactive API). It runs on Render's free tier, so the first load may take ~50s.
+**Live demo:** https://dues-reminder-81w0.onrender.com (UI) · https://dues-reminder-81w0.onrender.com/docs (interactive API). It runs on Render's free tier, so the first load may take ~50s.
 > **Demo note:** users sign in with **email only** (no password or OTP) so reminders can be emailed for free. Production would use phone + OTP and WhatsApp/SMS.
 
 ## TL;DR: the five questions, answered
