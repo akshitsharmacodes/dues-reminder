@@ -72,6 +72,7 @@ class UserIn(BaseModel):
     email: str = Field(max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$", examples=["you@example.com"])
     timezone: str = "Asia/Kolkata"
     remind_hour: int = Field(9, ge=6, le=22)  # no 3 AM pings
+    remind_minute: int = Field(0, ge=0, le=59)
     channels: list[Literal["push", "whatsapp", "sms", "email"]] = ["email"]
 
     @field_validator("email")
@@ -191,7 +192,7 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
     u = db.query(User).filter_by(email=body.email.strip().lower()).first()
     if not u:
         raise ApiError(404, "not_found", "No account with this email")
-    return {"id": u.id, "email": u.email, "timezone": u.timezone, "remind_hour": u.remind_hour, "channels": u.channels}
+    return {"id": u.id, "email": u.email, "timezone": u.timezone, "remind_hour": u.remind_hour, "remind_minute": u.remind_minute, "channels": u.channels}
 
 
 # ---------- obligations CRUD ----------

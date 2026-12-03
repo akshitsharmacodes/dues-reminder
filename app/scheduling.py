@@ -28,9 +28,9 @@ def following_due_date(current_due: date, due_day: int) -> date:
     return due_date_for(y, m, due_day)
 
 
-def fire_at_utc(due: date, offset_days: int, tz: str, hour: int) -> datetime:
+def fire_at_utc(due: date, offset_days: int, tz: str, hour: int, minute: int = 0) -> datetime:
     """'3 days before, at 9 AM in the user's timezone', converted to naive UTC."""
-    local = datetime.combine(due - timedelta(days=offset_days), time(hour), tzinfo=ZoneInfo(tz))
+    local = datetime.combine(due - timedelta(days=offset_days), time(hour, minute), tzinfo=ZoneInfo(tz))
     return local.astimezone(timezone.utc).replace(tzinfo=None)
 
 
@@ -43,7 +43,7 @@ def schedule_cycle(db: Session, ob: Obligation, user: User, due: date, now_utc: 
     for off in sorted(set(ob.remind_offsets), reverse=True):
         if off in already:  # this nudge already went out this month: never send it twice
             continue
-        at = fire_at_utc(due, off, user.timezone, user.remind_hour)
+        at = fire_at_utc(due, off, user.timezone, user.remind_hour, user.remind_minute or 0)
         if at < now_utc:
             if off != 0 or due < now_utc.date():
                 continue

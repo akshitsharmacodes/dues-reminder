@@ -20,6 +20,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(254), unique=True)         # demo identity (lower-cased)
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Kolkata")
     remind_hour: Mapped[int] = mapped_column(Integer, default=9)          # local hour to nudge
+    remind_minute: Mapped[int] = mapped_column(Integer, default=0)        # 0..59
     channels: Mapped[list] = mapped_column(JSON, default=lambda: ["push"])
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 

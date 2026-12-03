@@ -194,3 +194,13 @@ def test_test_reminder_without_key_logs_only(env, monkeypatch):
     r = c.post("/v1/reminders/test")
     assert r.status_code == 200 and r.json()["sent_to"] == "akshit@example.com"
     assert r.json()["provider"].startswith("log-only")
+
+
+def test_fire_at_respects_minute():
+    assert fire_at_utc(date(2026, 12, 5), 0, "Asia/Kolkata", 18, 45) == datetime(2026, 12, 5, 13, 15)
+
+
+def test_remind_minute_validated(env):
+    c, _ = env
+    assert c.post("/v1/users", json={"email": "m@example.com", "remind_minute": 60}).status_code == 422
+    assert c.post("/v1/users", json={"email": "m@example.com", "remind_hour": 18, "remind_minute": 30}).status_code == 201

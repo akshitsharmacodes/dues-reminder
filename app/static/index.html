@@ -80,6 +80,31 @@
   .hidden { display: none !important; }
   .err:empty { display: none; }
   .card { overflow: visible; }
+  /* clock time picker (hour first, then minute) */
+  .tp { position: relative; }
+  .tp-trigger { display: flex; align-items: center; justify-content: space-between; text-align: left; cursor: pointer; }
+  .tp-ico { color: var(--sc-muted); font-size: 16px; }
+  .tp-pop { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 30; background: var(--sc-bg); border: 1px solid var(--sc-border);
+    border-radius: 12px; padding: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.12); animation: fade .15s ease both; }
+  .tp-head { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 32px; font-weight: 500; color: var(--sc-fg); }
+  .tp-seg { font: inherit; color: var(--sc-muted); padding: 2px 8px; border-radius: 8px; font-variant-numeric: tabular-nums; }
+  .tp-seg.on { color: var(--sc-fg); background: var(--sc-accent); }
+  .tp-ampm { display: grid; margin-left: 12px; border: 1px solid var(--sc-border); border-radius: 8px; overflow: hidden; }
+  .tp-ampm button { font-size: 12px; font-weight: 600; padding: 4px 10px; color: var(--sc-muted); }
+  .tp-ampm button.on { background: var(--sc-fg); color: var(--sc-bg); }
+  .tp-dial { position: relative; width: 232px; height: 232px; margin: 16px auto 8px; border-radius: 50%; background: var(--sc-accent); touch-action: none; }
+  .tp-num { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 14px; font-weight: 500; color: var(--sc-fg); z-index: 2; transition: background .15s, color .15s; }
+  .tp-num:hover { background: color-mix(in srgb, var(--sc-fg) 10%, transparent); }
+  .tp-num.on { background: var(--sc-fg); color: var(--sc-bg); }
+  .tp-num:disabled { opacity: .25; cursor: not-allowed; }
+  .tp-hand { position: absolute; left: 50%; bottom: 50%; width: 2px; height: 92px; margin-left: -1px; background: var(--sc-fg);
+    transform-origin: bottom center; transition: transform .25s cubic-bezier(.32,.72,0,1); z-index: 1; }
+  .tp-center { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: var(--sc-fg); }
+  .tp-foot { display: flex; justify-content: space-between; align-items: center; }
+  .tp-hint { font-size: 12px; color: var(--sc-muted); }
+  .tp-done { font-size: 14px; font-weight: 500; color: var(--sc-fg); padding: 6px 10px; border-radius: 6px; }
+  .tp-done:hover { background: var(--sc-accent); }
   .sc-tabs.two { grid-template-columns: 1fr 1fr; }
   .info { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid currentColor;
     font-size: 10px; font-weight: 600; font-style: normal; opacity: .55; cursor: help; vertical-align: 1px; margin-left: 4px; }
@@ -139,12 +164,19 @@
         <input class="sc-input" id="ob-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com">
       </div>
       <div class="sc-field" id="ob-hour-field">
-        <span class="sc-label">Remind me at <span class="info" tabindex="0" data-tip="Your local time. We never send reminders between 10 PM and 6 AM.">i</span></span>
-        <div class="sc-tabs" id="ob-hour" role="radiogroup">
-          <button type="button" data-h="8" role="radio" data-tip="Before the day starts">8 AM</button>
-          <button type="button" data-h="9" role="radio" class="on" data-tip="Recommended">9 AM</button>
-          <button type="button" data-h="18" role="radio" data-tip="After work">6 PM</button>
-          <button type="button" data-h="21" role="radio" data-tip="Before bed">9 PM</button>
+        <span class="sc-label">Remind me at <span class="info" tabindex="0" data-tip="Your local time. Choose between 6 AM and 10:59 PM, so reminders never wake anyone.">i</span></span>
+        <div class="tp">
+          <button type="button" class="sc-input tp-trigger" id="tp-trigger" aria-haspopup="dialog">
+            <span id="tp-value">9:00 AM</span><span class="tp-ico" aria-hidden="true">◷</span></button>
+          <div class="tp-pop hidden" id="tp-pop" role="dialog" aria-label="Choose reminder time">
+            <div class="tp-head">
+              <button type="button" class="tp-seg on" id="tp-h">09</button><span>:</span>
+              <button type="button" class="tp-seg" id="tp-m">00</button>
+              <div class="tp-ampm"><button type="button" id="tp-am" class="on">AM</button><button type="button" id="tp-pm">PM</button></div>
+            </div>
+            <div class="tp-dial" id="tp-dial"><div class="tp-hand" id="tp-hand"></div><div class="tp-center"></div></div>
+            <div class="tp-foot"><span class="tp-hint" id="tp-hint">Pick the hour</span><button type="button" class="tp-done" id="tp-done">Done</button></div>
+          </div>
         </div>
       </div>
       <button class="sc-btn" id="ob-go" type="submit">Create account</button>
@@ -239,11 +271,46 @@ function toast(msg) {
 }
 
 // ---- onboarding ----
-let hour = 9;
-$("#ob-hour").onclick = e => {
-  const b = e.target.closest("button"); if (!b) return;
-  hour = +b.dataset.h; [...$("#ob-hour").children].forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-checked", x === b); });
-};
+// ---- clock picker: pick hour on the dial, it flips to minutes, pick minute, done (like Google Calendar) ----
+let hour = 9, minute = 0, tpStage = "h";
+const pad = n => String(n).padStart(2, "0");
+const h12 = h => (h % 12) || 12;
+const allowed = h => h >= 6 && h <= 22;            // server rule: no reminders between 11 PM and 6 AM
+function tpRender() {
+  const pm = hour >= 12, dial = $("#tp-dial");
+  $("#tp-h").textContent = pad(h12(hour)); $("#tp-m").textContent = pad(minute);
+  $("#tp-h").classList.toggle("on", tpStage === "h"); $("#tp-m").classList.toggle("on", tpStage === "m");
+  $("#tp-am").classList.toggle("on", !pm); $("#tp-pm").classList.toggle("on", pm);
+  $("#tp-hint").textContent = tpStage === "h" ? "Pick the hour" : "Pick the minutes";
+  $("#tp-value").textContent = `${h12(hour)}:${pad(minute)} ${pm ? "PM" : "AM"}`;
+  dial.querySelectorAll(".tp-num").forEach(n => n.remove());
+  for (let i = 0; i < 12; i++) {
+    const ang = i * 30 * Math.PI / 180, x = 116 + 92 * Math.sin(ang), y = 116 - 92 * Math.cos(ang);
+    const b = document.createElement("button"); b.type = "button"; b.className = "tp-num";
+    b.style.left = x + "px"; b.style.top = y + "px";
+    if (tpStage === "h") {
+      const label = i === 0 ? 12 : i, h24 = (label % 12) + (pm ? 12 : 0);
+      b.textContent = label; b.disabled = !allowed(h24); b.classList.toggle("on", h24 === hour);
+      b.onclick = () => { hour = h24; tpStage = "m"; tpRender(); };
+    } else {
+      const m = i * 5; b.textContent = pad(m); b.classList.toggle("on", m === minute);
+      b.onclick = () => { minute = m; tpRender(); setTimeout(tpClose, 180); };
+    }
+    dial.appendChild(b);
+  }
+  const deg = tpStage === "h" ? (hour % 12) * 30 : minute * 6;
+  $("#tp-hand").style.transform = `rotate(${deg}deg)`;
+}
+function tpOpen() { tpStage = "h"; tpRender(); $("#tp-pop").classList.remove("hidden"); }
+function tpClose() { $("#tp-pop").classList.add("hidden"); }
+$("#tp-trigger").onclick = () => $("#tp-pop").classList.contains("hidden") ? tpOpen() : tpClose();
+$("#tp-h").onclick = () => { tpStage = "h"; tpRender(); };
+$("#tp-m").onclick = () => { tpStage = "m"; tpRender(); };
+$("#tp-am").onclick = () => { if (hour >= 12 && allowed(hour - 12)) hour -= 12; else if (hour >= 12) hour = 6; tpRender(); };
+$("#tp-pm").onclick = () => { if (hour < 12 && allowed(hour + 12)) hour += 12; else if (hour < 12) hour = 12; tpRender(); };
+$("#tp-done").onclick = tpClose;
+document.addEventListener("click", e => { if (!e.target.closest(".tp")) tpClose(); });
+tpRender();
 let mode = "signup";
 $("#ob-mode").onclick = e => {
   const b = e.target.closest("button"); if (!b) return;
@@ -265,7 +332,7 @@ $("#ob-form").onsubmit = async ev => {
     else {
       try {
         u = await api("/v1/users", { method: "POST", body: JSON.stringify({
-          email, remind_hour: hour, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata" }) });
+          email, remind_hour: hour, remind_minute: minute, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata" }) });
       } catch (e) {
         if (e.code !== "email_taken") throw e;
         u = await login(email);           // already registered -> just let them in
