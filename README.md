@@ -29,7 +29,7 @@ A salary and a bill are the same shape: *pay X amount to Y on day D every month*
 ## 3. Data model (CRUD)
 
 ```
-users        (id, phone E.164, timezone, remind_hour, channels[])
+users        (id, email, timezone, remind_hour, channels[])
 obligations  (id, user_id, kind, category, payee_name, amount_paise, due_day 1-31,
               remind_offsets [3,1,0], upi_id, active, deleted_at, version)
 reminders    (id, obligation_id, user_id, cycle "2026-12", due_date, offset_days,
@@ -70,6 +70,8 @@ Key decisions:
 | `GET /v1/reminders/upcoming?days=30` | Dashboard: what's due and the total cash needed this month. |
 
 Not built but planned: `POST /v1/devices` (FCM/APNs tokens), `POST /v1/reminders/{id}/snooze`, provider **delivery-receipt webhooks**, OTP auth.
+
+> **Demo note:** for this demo I identify users by **email** (and sign in with just the email) so reminders can be sent for free (e.g. Resend's free tier). In production I would use phone + OTP, because WhatsApp/SMS reach far more Indian households than email.
 
 **Auth:** in production, phone OTP → short-lived JWT, verified at the API gateway. The demo uses an `X-User-Id` header. Every query is scoped by `user_id`, and another user's obligation returns `404` (not `403`) so we don't leak that it exists.
 
@@ -125,7 +127,7 @@ Not built but planned: `POST /v1/devices` (FCM/APNs tokens), `POST /v1/reminders
 - `amount_paise` > 0 and ≤ ₹10 lakh (catches extra-zero typos)
 - `due_day` 1–31 · `category` from a fixed enum · `payee_name` 1–80 chars, not blank
 - `remind_offsets`: 1–5 unique values, each 0–15 days
-- `phone` in E.164 · `timezone` must be a real IANA zone · `remind_hour` 6–22 (no 3 AM pings)
+- `email` must be a valid address (lower-cased, unique) · `timezone` must be a real IANA zone · `remind_hour` 6–22 (no 3 AM pings)
 - `upi_id` must look like a VPA (`name@bank`)
 - Business rules: max 50 obligations per user; a month can be marked paid only once
 
@@ -134,7 +136,7 @@ Not built but planned: `POST /v1/devices` (FCM/APNs tokens), `POST /v1/reminders
 {"error": {"code": "validation_failed", "message": "Invalid input",
            "fields": [{"field": "due_day", "issue": "Input should be less than or equal to 31"}]}}
 ```
-`400/422` bad input · `401` not logged in · `404` not found or not yours · `409` version conflict, already paid or duplicate phone · `429` rate limited · `5xx` our fault (logged with a request id, alerted).
+`400/422` bad input · `401` not logged in · `404` not found or not yours · `409` version conflict, already paid or duplicate email · `429` rate limited · `5xx` our fault (logged with a request id, alerted).
 
 **Failure handling in the pipeline:**
 | Failure | Handling |
@@ -185,3 +187,16 @@ python -m app.worker               # scheduler loop
 - **Natural-language add** (fits a consumer AI product): *"Remind me to pay Sunita ₹6,000 on the 7th"* → LLM extracts structured fields → **the same validators** run before saving. AI proposes, the API enforces.
 - Electricity bills vary each month → fetch the actual amount via **BBPS (Bharat BillPay)**, and pay inside the app with UPI so "mark paid" happens automatically.
 - Escalation: overdue nudges if unpaid after the due date. Leave and advance tracking for staff salaries.
+
+## Email reminders (Resend) & configuration
+
+For the demo, users are identified by **email**, and reminders go out by email through [Resend](https://resend.com) (free tier: 3,000 emails/month).
+Secrets live in **environment variables**, never in the repo (`.env` is git-ignored, and `.env.example` lists the variables):
+
+| Variable | Purpose |
+|---|---|
+| `RESEND_API_KEY` | Resend API key. If it isn't set, the notifier only logs, so tests and local runs need no key |
+| `EMAIL_FROM` | Sender. `onboarding@resend.dev` works without a domain but only delivers to your own Resend account email |
+| `RUN_WORKER` | `1` runs the scheduler loop inside the web process (demo, because Render's free tier has no background workers) |
+
+`POST /v1/reminders/test` sends one reminder right away to the signed-in user.

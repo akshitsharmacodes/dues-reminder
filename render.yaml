@@ -8,3 +8,9 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.9
+      - key: RUN_WORKER          # run the scheduler loop inside the web process (demo)
+        value: "1"
+      - key: EMAIL_FROM
+        value: Dues <onboarding@resend.dev>
+      - key: RESEND_API_KEY      # secret: Render asks for it in the dashboard; never committed
+        sync: false

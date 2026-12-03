@@ -17,7 +17,7 @@ class Base(DeclarativeBase):
 class User(Base):
     __tablename__ = "users"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    phone: Mapped[str] = mapped_column(String(16), unique=True)          # E.164
+    email: Mapped[str] = mapped_column(String(254), unique=True)         # demo identity (lower-cased)
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Kolkata")
     remind_hour: Mapped[int] = mapped_column(Integer, default=9)          # local hour to nudge
     channels: Mapped[list] = mapped_column(JSON, default=lambda: ["push"])

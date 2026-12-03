@@ -30,7 +30,7 @@ def env(monkeypatch):
     main.app.dependency_overrides[main.get_db] = db
     monkeypatch.setattr(main, "now_utc", lambda: NOW)
     c = TestClient(main.app)
-    uid = c.post("/v1/users", json={"phone": "+917888327471"}).json()["id"]
+    uid = c.post("/v1/users", json={"email": "akshit@example.com"}).json()["id"]
     c.headers["X-User-Id"] = str(uid)
     yield c, S
     main.app.dependency_overrides.clear()
@@ -108,7 +108,7 @@ def test_changing_due_day_reschedules(env):
 def test_other_users_data_is_404(env):
     c, _ = env
     ob = make(c).json()
-    other = c.post("/v1/users", json={"phone": "+919999999999"}).json()["id"]
+    other = c.post("/v1/users", json={"email": "other@example.com"}).json()["id"]
     r = c.get(f"/v1/obligations/{ob['id']}", headers={"X-User-Id": str(other)})
     assert r.status_code == 404
 
@@ -178,3 +178,19 @@ def test_worker_retries_with_backoff_then_succeeds(env):
         assert worker.run_once(db, n, now=t) == {"pending": 1}       # failed, re-queued at +2 min
         assert worker.run_once(db, n, now=t) == {}                   # not yet
         assert worker.run_once(db, n, now=datetime(2026, 12, 4, 3, 34)) == {"sent": 1}
+
+
+def test_login_by_email(env):
+    c, _ = env
+    r = c.post("/v1/auth/login", json={"email": "Akshit@Example.com"})
+    assert r.status_code == 200 and r.json()["id"] == int(c.headers["X-User-Id"])
+    assert c.post("/v1/auth/login", json={"email": "nobody@example.com"}).status_code == 404
+    assert c.post("/v1/auth/login", json={"email": "not-an-email"}).status_code == 422
+
+
+def test_test_reminder_without_key_logs_only(env, monkeypatch):
+    c, _ = env
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+    r = c.post("/v1/reminders/test")
+    assert r.status_code == 200 and r.json()["sent_to"] == "akshit@example.com"
+    assert r.json()["provider"].startswith("log-only")

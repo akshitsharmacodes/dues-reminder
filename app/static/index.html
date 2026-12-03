@@ -79,6 +79,19 @@
   @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   .hidden { display: none !important; }
   .err:empty { display: none; }
+  .card { overflow: visible; }
+  .sc-tabs.two { grid-template-columns: 1fr 1fr; }
+  .info { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid currentColor;
+    font-size: 10px; font-weight: 600; font-style: normal; opacity: .55; cursor: help; vertical-align: 1px; margin-left: 4px; }
+  /* shadcn-style tooltip: dark pill, small text, fades in above (or below) the trigger */
+  [data-tip] { position: relative; }
+  [data-tip]::after { content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translate(-50%, 4px);
+    width: max-content; max-width: 240px; padding: 6px 10px; border-radius: 6px; background: #18181b; color: #fafafa;
+    font: 500 12px/1.4 "Inter", -apple-system, "Segoe UI", sans-serif; letter-spacing: 0; text-align: center; white-space: normal;
+    opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s; z-index: 50; box-shadow: 0 4px 12px rgba(0,0,0,.15); }
+  @media (prefers-color-scheme: dark) { [data-tip]::after { background: #fafafa; color: #09090b; } }
+  [data-tip-pos="bottom"]::after { bottom: auto; top: calc(100% + 8px); transform: translate(-50%, -4px); }
+  [data-tip]:hover::after, [data-tip]:focus-visible::after { opacity: 1; transform: translate(-50%, 0); transition-delay: .25s; }
   /* onboarding hero: shadcn/ui (zinc) tokens */
   .hero-wrap { --sc-bg: #fff; --sc-fg: #09090b; --sc-muted: #71717a; --sc-border: #e4e4e7; --sc-accent: #f4f4f5; --sc-ring: #a1a1aa;
     min-height: 100vh; display: grid; place-items: center; padding: 24px; background: var(--sc-bg); color: var(--sc-fg);
@@ -116,35 +129,40 @@
     <p class="hero-p">One quiet reminder for your cook, cleaner, driver, dog‑walker, rent and electricity.</p>
 
     <form class="sc-card" id="ob-form" novalidate>
-      <div class="sc-field">
-        <label class="sc-label" for="ob-phone">Phone number</label>
-        <input class="sc-input" id="ob-phone" inputmode="tel" autocomplete="tel" placeholder="+91 98765 43210">
+      <div class="sc-tabs two" id="ob-mode" role="tablist">
+        <button type="button" data-m="signup" class="on" role="tab">Sign up</button>
+        <button type="button" data-m="login" role="tab">Log in</button>
       </div>
       <div class="sc-field">
-        <span class="sc-label">Remind me at</span>
+        <label class="sc-label" for="ob-email">Email
+          <span class="info" tabindex="0" data-tip="Demo uses email so reminders can be sent free. Production: phone + OTP for WhatsApp/SMS.">i</span></label>
+        <input class="sc-input" id="ob-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com">
+      </div>
+      <div class="sc-field" id="ob-hour-field">
+        <span class="sc-label">Remind me at <span class="info" tabindex="0" data-tip="Your local time. We never send reminders between 10 PM and 6 AM.">i</span></span>
         <div class="sc-tabs" id="ob-hour" role="radiogroup">
-          <button type="button" data-h="8" role="radio">8 AM</button>
-          <button type="button" data-h="9" role="radio" class="on">9 AM</button>
-          <button type="button" data-h="18" role="radio">6 PM</button>
-          <button type="button" data-h="21" role="radio">9 PM</button>
+          <button type="button" data-h="8" role="radio" data-tip="Before the day starts">8 AM</button>
+          <button type="button" data-h="9" role="radio" class="on" data-tip="Recommended">9 AM</button>
+          <button type="button" data-h="18" role="radio" data-tip="After work">6 PM</button>
+          <button type="button" data-h="21" role="radio" data-tip="Before bed">9 PM</button>
         </div>
       </div>
-      <button class="sc-btn" id="ob-go" type="submit">Get started</button>
+      <button class="sc-btn" id="ob-go" type="submit">Create account</button>
       <p class="err" id="ob-err" style="margin:0"></p>
     </form>
-    <p class="sc-foot">No spam. You can change this anytime.</p>
+    <p class="sc-foot">Demo build: you sign in with just your email, with no password or OTP.</p>
   </div>
 </section>
 
 <!-- App -->
 <div id="app" class="hidden">
-  <nav><div class="in"><b>Dues</b><button class="pill" id="add-btn">＋ Add</button></div></nav>
+  <nav><div class="in"><b>Dues</b><button class="pill" id="add-btn" data-tip="Add a salary or bill" data-tip-pos="bottom">＋ Add</button></div></nav>
   <main class="wrap">
     <h1 id="greet">This month</h1>
     <p class="sub" id="today"></p>
 
     <div class="card hero fade">
-      <div class="label">Due in the next 30 days</div>
+      <div class="label">Due in the next 30 days <span class="info" tabindex="0" data-tip="Each salary or bill counted once, for its next unpaid month.">i</span></div>
       <div class="amt" id="total">₹0</div>
     </div>
 
@@ -155,7 +173,7 @@
       <button data-k="" class="on">All</button><button data-k="salary">Staff</button><button data-k="bill">Bills</button>
     </div>
     <div class="card" id="list" style="margin-top:12px"></div>
-    <p style="text-align:center;margin-top:40px"><button class="link" id="logout" style="font-size:14px;color:var(--muted)">Sign out</button></p>
+    <p style="text-align:center;margin-top:40px"><button class="link" id="test-mail" style="font-size:14px;margin-right:20px" data-tip="Sends one reminder to your email right now">Email me a test reminder</button><button class="link" id="logout" style="font-size:14px;color:var(--muted)">Log out</button></p>
   </main>
 </div>
 
@@ -226,21 +244,47 @@ $("#ob-hour").onclick = e => {
   const b = e.target.closest("button"); if (!b) return;
   hour = +b.dataset.h; [...$("#ob-hour").children].forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-checked", x === b); });
 };
+let mode = "signup";
+$("#ob-mode").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  mode = b.dataset.m; [...$("#ob-mode").children].forEach(x => x.classList.toggle("on", x === b));
+  $("#ob-hour-field").classList.toggle("hidden", mode === "login");
+  $("#ob-go").textContent = mode === "login" ? "Log in" : "Create account";
+  $("#ob-err").textContent = "";
+};
+const login = email => api("/v1/auth/login", { method: "POST", body: JSON.stringify({ email }) });
 $("#ob-form").onsubmit = async ev => {
   ev.preventDefault();
   const btn = $("#ob-go"); $("#ob-err").textContent = "";
-  let phone = $("#ob-phone").value.replace(/[\s-]/g, "");
-  if (/^\d{10}$/.test(phone)) phone = "+91" + phone;
+  const email = $("#ob-email").value.trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email)) { $("#ob-err").textContent = "Enter a valid email address."; return; }
   btn.disabled = true;
   try {
-    const u = await api("/v1/users", { method: "POST", body: JSON.stringify({
-      phone, remind_hour: hour, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata" }) });
+    let u;
+    if (mode === "login") u = await login(email);
+    else {
+      try {
+        u = await api("/v1/users", { method: "POST", body: JSON.stringify({
+          email, remind_hour: hour, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata" }) });
+      } catch (e) {
+        if (e.code !== "email_taken") throw e;
+        u = await login(email);           // already registered -> just let them in
+        toast("Welcome back");
+      }
+    }
     uid = String(u.id); localStorage.setItem("dues_uid", uid); boot();
-  } catch (e) { $("#ob-err").textContent = e.code === "phone_taken" ? "This number is already registered." : e.message; }
+  } catch (e) {
+    $("#ob-err").textContent = e.code === "not_found" ? "No account with this email. Switch to Sign up." : e.message;
+  }
   btn.disabled = false;
 };
 function signOut() { uid = null; localStorage.removeItem("dues_uid"); boot(); }
 $("#logout").onclick = signOut;
+$("#test-mail").onclick = async () => {
+  try { const r = await api("/v1/reminders/test", { method: "POST" });
+        toast(r.provider === "resend" ? `Sent to ${r.sent_to}` : "No email key set: logged on server only"); }
+  catch (e) { toast(e.message); }
+};
 
 // ---- dashboard ----
 async function load() {
@@ -264,7 +308,7 @@ async function load() {
       <div class="grow"><div class="title">${esc(o.payee_name)}</div>
         <div class="meta">${LABEL[o.category]} · every ${ordinal(o.due_day)}${o.next_due_date ? " · next " + fmtDate(o.next_due_date) : ""}</div></div>
       <div class="money" style="margin-right:6px">${inr(o.amount_paise)}</div>
-      <button class="pill" data-pay="${o.id}">Paid</button>
+      <button class="pill" data-pay="${o.id}" data-tip="Mark this month paid and cancel its remaining reminders">Paid</button>
     </div>`).join("") : `<div class="empty">Add your first salary or bill.</div>`;
 }
 const ordinal = n => n + (["th","st","nd","rd"][(n % 100 - 20) % 10] || ["th","st","nd","rd"][n % 100] || "th");

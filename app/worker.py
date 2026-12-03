@@ -6,6 +6,7 @@ Here both run in-process so the whole flow is testable.
 Run once:   python -m app.worker
 """
 import logging
+import os
 from datetime import datetime, timedelta
 
 from sqlalchemy import update
@@ -22,7 +23,29 @@ LEASE = timedelta(minutes=5)
 class Notifier:
     """Swap for FCM / Meta WhatsApp Cloud API / MSG91 / SES adapters."""
     def send(self, user: User, channel: str, text: str) -> None:
-        log.info("[%s -> %s] %s", channel, user.phone, text)
+        log.info("[%s -> %s] %s", channel, user.email, text)
+
+
+class ResendNotifier(Notifier):
+    """Email via Resend's HTTP API (free tier: 3,000/month, 100/day). Other channels just log in this demo.
+    Raising on failure is deliberate: process() catches it and retries with backoff, then marks failed."""
+    def __init__(self, api_key: str, sender: str):
+        self.api_key, self.sender = api_key, sender
+
+    def send(self, user: User, channel: str, text: str) -> None:
+        if channel != "email":
+            return super().send(user, channel, text)
+        import httpx
+        r = httpx.post("https://api.resend.com/emails", timeout=10,
+                       headers={"Authorization": f"Bearer {self.api_key}"},
+                       json={"from": self.sender, "to": [user.email], "subject": "Payment reminder", "text": text})
+        r.raise_for_status()
+
+
+def default_notifier() -> Notifier:
+    """Secrets come from the environment (Render dashboard / local shell), never from the repo."""
+    key = os.getenv("RESEND_API_KEY")
+    return ResendNotifier(key, os.getenv("EMAIL_FROM", "Dues <onboarding@resend.dev>")) if key else Notifier()
 
 
 def render(ob: Obligation, r: Reminder) -> str:
@@ -97,7 +120,7 @@ def process(db: Session, rid: int, notifier: Notifier, now: datetime) -> str:
 
 
 def run_once(db: Session, notifier: Notifier | None = None, now: datetime | None = None) -> dict:
-    notifier = notifier or Notifier()
+    notifier = notifier or default_notifier()
     now = now or utcnow()
     stats: dict[str, int] = {}
     for rid in claim_due(db, now):
@@ -106,11 +129,18 @@ def run_once(db: Session, notifier: Notifier | None = None, now: datetime | None
     return stats
 
 
-if __name__ == "__main__":
+def loop(session_factory, every: int = 30) -> None:
     import time
+    while True:
+        try:
+            with session_factory() as db:
+                log.info("worker tick %s", run_once(db))
+        except Exception:
+            log.exception("worker tick failed")  # never let one bad tick kill the loop
+        time.sleep(every)
+
+
+if __name__ == "__main__":
     from .main import SessionLocal
     logging.basicConfig(level=logging.INFO)
-    while True:
-        with SessionLocal() as db:
-            print(run_once(db))
-        time.sleep(30)
+    loop(SessionLocal)

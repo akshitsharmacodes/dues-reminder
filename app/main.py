@@ -11,6 +11,9 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+import os
+import threading
+
 from .models import IdempotencyKey, Obligation, Payment, Reminder, User, make_session_factory, utcnow
 from .scheduling import cancel_pending, next_due_date, schedule_cycle, following_due_date
 
@@ -52,7 +55,7 @@ def get_db():
 
 
 def current_user(x_user_id: int = Header(...), db: Session = Depends(get_db)) -> User:
-    """Demo auth. Production: phone OTP login -> short-lived JWT verified at the API gateway."""
+    """Demo auth. Production: OTP login (phone or email) -> short-lived JWT verified at the API gateway."""
     user = db.get(User, x_user_id)
     if not user:
         raise ApiError(401, "unauthenticated", "Unknown user")
@@ -65,10 +68,16 @@ def now_utc() -> datetime:
 
 # ---------- schemas ----------
 class UserIn(BaseModel):
-    phone: str = Field(pattern=r"^\+[1-9]\d{7,14}$", examples=["+917888327471"])
+    # Demo uses email as the identity (free to send via Resend/SES); production would add phone + OTP for WhatsApp/SMS.
+    email: str = Field(max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$", examples=["you@example.com"])
     timezone: str = "Asia/Kolkata"
     remind_hour: int = Field(9, ge=6, le=22)  # no 3 AM pings
-    channels: list[Literal["push", "whatsapp", "sms", "email"]] = ["push"]
+    channels: list[Literal["push", "whatsapp", "sms", "email"]] = ["email"]
+
+    @field_validator("email")
+    @classmethod
+    def email_lower(cls, v):
+        return v.strip().lower()  # one account per address, whatever the casing
 
     @field_validator("timezone")
     @classmethod
@@ -168,8 +177,21 @@ def create_user(body: UserIn, db: Session = Depends(get_db)):
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise ApiError(409, "phone_taken", "A user with this phone already exists")
+        raise ApiError(409, "email_taken", "An account with this email already exists")
     return {"id": u.id, **body.model_dump()}
+
+
+class LoginIn(BaseModel):
+    email: str = Field(max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
+
+
+@app.post("/v1/auth/login")
+def login(body: LoginIn, db: Session = Depends(get_db)):
+    """Demo login by email only. Production: email a one-time code / magic link here, verify it, then issue a short-lived JWT."""
+    u = db.query(User).filter_by(email=body.email.strip().lower()).first()
+    if not u:
+        raise ApiError(404, "not_found", "No account with this email")
+    return {"id": u.id, "email": u.email, "timezone": u.timezone, "remind_hour": u.remind_hour, "channels": u.channels}
 
 
 # ---------- obligations CRUD ----------
@@ -292,6 +314,27 @@ def upcoming(user: User = Depends(current_user), db: Session = Depends(get_db),
               "amount_paise": o.amount_paise, "due_date": r.due_date.isoformat(),
               "fire_at": r.fire_at.isoformat() + "Z"} for r, o in rows if r.due_date.toordinal() <= horizon]
     return {"items": items, "total_due_paise": sum({i["obligation_id"]: i["amount_paise"] for i in items}.values())}
+
+
+@app.post("/v1/reminders/test")
+def send_test_reminder(user: User = Depends(current_user)):
+    """Send one reminder right now to the signed-in user's email, so the demo can show a real delivery."""
+    from .worker import default_notifier, ResendNotifier
+    n = default_notifier()
+    try:
+        n.send(user, "email", "Test from Dues: this is how your salary and bill reminders will look.")
+    except Exception:
+        raise ApiError(502, "send_failed", "Email provider rejected the message")
+    return {"sent_to": user.email, "provider": "resend" if isinstance(n, ResendNotifier) else "log-only (no RESEND_API_KEY)"}
+
+
+@app.on_event("startup")
+def maybe_start_worker():
+    """Demo only: with RUN_WORKER=1 the scheduler loop runs inside the web process (Render free tier has
+    no background workers). Production runs app/worker.py as its own autoscaled service."""
+    if os.getenv("RUN_WORKER") == "1":
+        from .worker import loop
+        threading.Thread(target=loop, args=(SessionLocal,), daemon=True).start()
 
 
 @app.get("/", include_in_schema=False)
