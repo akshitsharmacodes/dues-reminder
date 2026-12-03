@@ -81,17 +81,42 @@ class BrevoNotifier(Notifier):
             raise RuntimeError(f"brevo {r.status_code}: {r.text[:300]}")
 
 
+class FallbackNotifier(Notifier):
+    """Try each configured provider in order; the first that succeeds wins. One provider being down or
+    misconfigured (bad key, blocked port) doesn't stop the reminder. `used` records which one delivered."""
+    def __init__(self, providers: list[Notifier]):
+        self.providers, self.used = providers, None
+
+    def send(self, user: User, channel: str, text: str) -> None:
+        errors = []
+        for p in self.providers:
+            try:
+                p.send(user, channel, text)
+                self.used = p
+                return
+            except Exception as e:  # log and try the next provider
+                log.warning("%s failed: %s", type(p).__name__, e)
+                errors.append(f"{type(p).__name__}: {e}")
+        raise RuntimeError(" | ".join(errors))
+
+
 def default_notifier() -> Notifier:
-    """Pick the email provider from environment variables (set in the Render dashboard / local .env, never
-    committed). Priority: Brevo (HTTPS, any recipient) > SMTP (e.g. Gmail) > Resend > log-only."""
+    """Build the email provider chain from environment variables (Render dashboard / local .env, never
+    committed). Order: Brevo (HTTPS, any recipient) > SMTP e.g. Gmail (any recipient) > Resend > log-only."""
+    chain: list[Notifier] = []
     if os.getenv("BREVO_API_KEY") and os.getenv("BREVO_SENDER"):
-        return BrevoNotifier(os.environ["BREVO_API_KEY"], os.environ["BREVO_SENDER"])
+        chain.append(BrevoNotifier(os.environ["BREVO_API_KEY"].strip(), os.environ["BREVO_SENDER"].strip()))
     if os.getenv("SMTP_USER") and os.getenv("SMTP_PASSWORD"):
-        u = os.environ["SMTP_USER"]
-        return SmtpNotifier(os.getenv("SMTP_HOST", "smtp.gmail.com"), int(os.getenv("SMTP_PORT", "587")),
-                            u, os.environ["SMTP_PASSWORD"], os.getenv("SMTP_FROM", f"Dues <{u}>"))
-    key = os.getenv("RESEND_API_KEY")
-    return ResendNotifier(key, os.getenv("EMAIL_FROM", "Dues <onboarding@resend.dev>")) if key else Notifier()
+        u = os.environ["SMTP_USER"].strip()
+        chain.append(SmtpNotifier(os.getenv("SMTP_HOST", "smtp.gmail.com"), int(os.getenv("SMTP_PORT", "587")),
+                                  u, os.environ["SMTP_PASSWORD"].replace(" ", ""),  # Google shows it with spaces
+                                  os.getenv("SMTP_FROM", f"Dues <{u}>")))
+    if os.getenv("RESEND_API_KEY"):
+        chain.append(ResendNotifier(os.environ["RESEND_API_KEY"].strip(),
+                                    os.getenv("EMAIL_FROM", "Dues <onboarding@resend.dev>")))
+    if not chain:
+        return Notifier()
+    return chain[0] if len(chain) == 1 else FallbackNotifier(chain)
 
 
 def render(ob: Obligation, r: Reminder) -> str:

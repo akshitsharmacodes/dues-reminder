@@ -341,6 +341,8 @@ def send_test_reminder(user: User = Depends(current_user)):
     except Exception as e:
         logging.getLogger("api").warning("test reminder failed: %s", e)
         raise ApiError(502, "send_failed", "Email provider rejected the message")
+    if getattr(n, "used", None):  # fallback chain: report the provider that actually delivered
+        n = n.used
     cls = type(n).__name__
     provider = "log-only (no email provider configured)" if cls == "Notifier" else cls.removesuffix("Notifier").lower()
     return {"sent_to": user.email, "provider": provider}
@@ -355,7 +357,7 @@ def maybe_start_worker():
         threading.Thread(target=loop, args=(SessionLocal,), daemon=True).start()
 
 
-@app.get("/", include_in_schema=False)
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
 def ui():
     """Minimal web UI: one static page that calls the /v1 API above (same origin, so no CORS)."""
     return FileResponse(Path(__file__).parent / "static" / "index.html")

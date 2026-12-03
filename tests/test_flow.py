@@ -213,6 +213,21 @@ def test_provider_priority(monkeypatch):
     monkeypatch.setenv("RESEND_API_KEY", "re_x")
     assert isinstance(worker.default_notifier(), worker.ResendNotifier)
     monkeypatch.setenv("SMTP_USER", "a@gmail.com"); monkeypatch.setenv("SMTP_PASSWORD", "p")
-    assert isinstance(worker.default_notifier(), worker.SmtpNotifier)
+    n = worker.default_notifier()
+    assert [type(p) for p in n.providers] == [worker.SmtpNotifier, worker.ResendNotifier]
     monkeypatch.setenv("BREVO_API_KEY", "k"); monkeypatch.setenv("BREVO_SENDER", "a@gmail.com")
-    assert isinstance(worker.default_notifier(), worker.BrevoNotifier)
+    assert type(worker.default_notifier().providers[0]) is worker.BrevoNotifier
+
+
+def test_fallback_uses_next_provider_when_first_fails():
+    class Bad(worker.Notifier):
+        def send(self, *a): raise RuntimeError("Key not found")
+    class Good(worker.Notifier):
+        def __init__(self): self.sent = 0
+        def send(self, *a): self.sent += 1
+    good = Good()
+    chain = worker.FallbackNotifier([Bad(), good])
+    chain.send(None, "email", "hi")
+    assert good.sent == 1 and chain.used is good
+    with pytest.raises(RuntimeError):
+        worker.FallbackNotifier([Bad()]).send(None, "email", "hi")
