@@ -39,7 +39,8 @@ class ResendNotifier(Notifier):
         r = httpx.post("https://api.resend.com/emails", timeout=10,
                        headers={"Authorization": f"Bearer {self.api_key}"},
                        json={"from": self.sender, "to": [user.email], "subject": "Payment reminder", "text": text})
-        r.raise_for_status()
+        if r.status_code >= 400:  # keep the provider's reason so ops can see WHY (bad key, unverified sender...)
+            raise RuntimeError(f"resend {r.status_code}: {r.text[:300]}")
 
 
 def default_notifier() -> Notifier:

@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+import logging
 import os
 import threading
 
@@ -324,7 +325,8 @@ def send_test_reminder(user: User = Depends(current_user)):
     n = default_notifier()
     try:
         n.send(user, "email", "Test from Dues: this is how your salary and bill reminders will look.")
-    except Exception:
+    except Exception as e:
+        logging.getLogger("api").warning("test reminder failed: %s", e)
         raise ApiError(502, "send_failed", "Email provider rejected the message")
     return {"sent_to": user.email, "provider": "resend" if isinstance(n, ResendNotifier) else "log-only (no RESEND_API_KEY)"}
 
