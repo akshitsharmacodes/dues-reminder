@@ -69,7 +69,7 @@
   .field input::placeholder { color: var(--muted); opacity: .6; }
   .hint { font-size: 13px; color: var(--muted); margin: 8px 16px 20px; }
   .err { color: var(--red); font-size: 14px; margin: 12px 4px 0; min-height: 1em; }
-  .toast { position: fixed; left: 50%; top: 16px; transform: translate(-50%, -140%); background: color-mix(in srgb, var(--card) 85%, transparent);
+  .toast { position: fixed; left: 50%; top: 16px; transform: translate(-50%, -200%); background: color-mix(in srgb, var(--card) 85%, transparent);
            backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: 0 8px 30px rgba(0,0,0,.12); border-radius: 980px;
            padding: 10px 20px; font-size: 15px; font-weight: 500; transition: transform .35s cubic-bezier(.32,.72,0,1); z-index: 40; }
   .toast.show { transform: translate(-50%, 0); }
@@ -78,23 +78,61 @@
   .fade { animation: fade .4s ease both; }
   @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   .hidden { display: none !important; }
+  .err:empty { display: none; }
+  /* onboarding hero: shadcn/ui (zinc) tokens */
+  .hero-wrap { --sc-bg: #fff; --sc-fg: #09090b; --sc-muted: #71717a; --sc-border: #e4e4e7; --sc-accent: #f4f4f5; --sc-ring: #a1a1aa;
+    min-height: 100vh; display: grid; place-items: center; padding: 24px; background: var(--sc-bg); color: var(--sc-fg);
+    font-family: "Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  @media (prefers-color-scheme: dark) { .hero-wrap { --sc-bg: #09090b; --sc-fg: #fafafa; --sc-muted: #a1a1aa; --sc-border: #27272a; --sc-accent: #18181b; --sc-ring: #52525b; } }
+  .hero-in { width: 100%; max-width: 380px; text-align: center; }
+  .badge { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--sc-border); border-radius: 999px;
+    padding: 4px 12px; font-size: 12px; font-weight: 500; color: var(--sc-muted); }
+  .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: #22c55e; }
+  .hero-h { font-size: 40px; font-weight: 600; letter-spacing: -.04em; line-height: 1.05; margin-top: 20px; }
+  .hero-p { color: var(--sc-muted); font-size: 15px; line-height: 1.6; margin: 12px auto 0; max-width: 320px; }
+  .sc-card { margin-top: 32px; border: 1px solid var(--sc-border); border-radius: 12px; padding: 24px; text-align: left;
+    display: grid; gap: 20px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+  .sc-field { display: grid; gap: 8px; }
+  .sc-label { font-size: 14px; font-weight: 500; line-height: 1; }
+  .sc-input { height: 40px; width: 100%; border: 1px solid var(--sc-border); border-radius: 6px; padding: 0 12px; background: transparent;
+    color: var(--sc-fg); font: inherit; font-size: 14px; outline: none; transition: box-shadow .15s, border-color .15s; }
+  .sc-input::placeholder { color: var(--sc-muted); }
+  .sc-input:focus-visible { border-color: var(--sc-ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sc-ring) 35%, transparent); }
+  .sc-tabs { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--sc-accent); border-radius: 8px; padding: 4px; height: 40px; }
+  .sc-tabs button { color: var(--sc-muted); font-size: 13px; font-weight: 500; border-radius: 5px; transition: all .15s; }
+  .sc-tabs button.on { background: var(--sc-bg); color: var(--sc-fg); box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+  .sc-btn { height: 40px; border-radius: 6px; background: var(--sc-fg); color: var(--sc-bg); font-size: 14px; font-weight: 500; transition: opacity .15s; }
+  .sc-btn:hover { opacity: .9; } .sc-btn:disabled { opacity: .5; }
+  .sc-foot { margin-top: 16px; font-size: 12px; color: var(--sc-muted); }
 </style>
 </head>
 <body>
 
 <!-- Onboarding -->
-<section id="onboard" class="wrap center hidden">
-  <div style="width:100%;max-width:400px" class="fade">
-    <div style="font-size:56px">🗓️</div>
-    <h1 style="margin-top:12px">Never miss a due.</h1>
-    <p class="sub">Salaries for your cook, cleaner, driver and dog‑walker. Rent and electricity. One gentle reminder at a time.</p>
-    <div class="card">
-      <div class="field"><label>Phone</label><input id="ob-phone" inputmode="tel" placeholder="+91 98765 43210"></div>
-      <div class="field"><label>Remind at</label>
-        <select id="ob-hour"></select></div>
-    </div>
-    <button class="btn full" id="ob-go">Continue</button>
-    <p class="err" id="ob-err"></p>
+<section id="onboard" class="hero-wrap hidden">
+  <div class="hero-in fade">
+    <span class="badge"><span class="dot"></span>Salaries &amp; bills, on time</span>
+    <h1 class="hero-h">Never miss a due.</h1>
+    <p class="hero-p">One quiet reminder for your cook, cleaner, driver, dog‑walker, rent and electricity.</p>
+
+    <form class="sc-card" id="ob-form" novalidate>
+      <div class="sc-field">
+        <label class="sc-label" for="ob-phone">Phone number</label>
+        <input class="sc-input" id="ob-phone" inputmode="tel" autocomplete="tel" placeholder="+91 98765 43210">
+      </div>
+      <div class="sc-field">
+        <span class="sc-label">Remind me at</span>
+        <div class="sc-tabs" id="ob-hour" role="radiogroup">
+          <button type="button" data-h="8" role="radio">8 AM</button>
+          <button type="button" data-h="9" role="radio" class="on">9 AM</button>
+          <button type="button" data-h="18" role="radio">6 PM</button>
+          <button type="button" data-h="21" role="radio">9 PM</button>
+        </div>
+      </div>
+      <button class="sc-btn" id="ob-go" type="submit">Get started</button>
+      <p class="err" id="ob-err" style="margin:0"></p>
+    </form>
+    <p class="sc-foot">No spam. You can change this anytime.</p>
   </div>
 </section>
 
@@ -183,15 +221,20 @@ function toast(msg) {
 }
 
 // ---- onboarding ----
-for (let h = 6; h <= 22; h++) $("#ob-hour").add(new Option(new Date(2000, 0, 1, h).toLocaleTimeString("en-IN", { hour: "numeric" }), h, h === 9, h === 9));
-$("#ob-go").onclick = async () => {
+let hour = 9;
+$("#ob-hour").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  hour = +b.dataset.h; [...$("#ob-hour").children].forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-checked", x === b); });
+};
+$("#ob-form").onsubmit = async ev => {
+  ev.preventDefault();
   const btn = $("#ob-go"); $("#ob-err").textContent = "";
   let phone = $("#ob-phone").value.replace(/[\s-]/g, "");
   if (/^\d{10}$/.test(phone)) phone = "+91" + phone;
   btn.disabled = true;
   try {
     const u = await api("/v1/users", { method: "POST", body: JSON.stringify({
-      phone, remind_hour: +$("#ob-hour").value, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata" }) });
+      phone, remind_hour: hour, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata" }) });
     uid = String(u.id); localStorage.setItem("dues_uid", uid); boot();
   } catch (e) { $("#ob-err").textContent = e.code === "phone_taken" ? "This number is already registered." : e.message; }
   btn.disabled = false;
