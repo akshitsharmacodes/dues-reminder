@@ -19,7 +19,7 @@ from .models import IdempotencyKey, Obligation, Payment, Reminder, User, make_se
 from .scheduling import cancel_pending, next_due_date, schedule_cycle, following_due_date
 
 app = FastAPI(title="Dues Reminder API", version="1.0")
-SessionLocal = make_session_factory()
+SessionLocal = make_session_factory(os.getenv("DATABASE_URL", "sqlite:///./dues.db"))
 
 SALARY = {"cook", "cleaner", "driver", "dog_walker"}
 BILL = {"rent", "electricity"}
@@ -140,9 +140,18 @@ class PaymentIn(BaseModel):
     amount_paise: int | None = Field(None, gt=0, le=MAX_AMOUNT_PAISE)
 
 
-def ob_out(o: Obligation, db: Session) -> dict:
-    nxt = (db.query(Reminder).filter(Reminder.obligation_id == o.id, Reminder.status == "pending")
-           .order_by(Reminder.fire_at).first())
+def next_reminders(db: Session, ob_ids: list[int]) -> dict[int, Reminder]:
+    """Next pending reminder for MANY obligations in one query (avoids N+1 on the list endpoint)."""
+    out: dict[int, Reminder] = {}
+    if ob_ids:
+        for r in (db.query(Reminder).filter(Reminder.obligation_id.in_(ob_ids), Reminder.status == "pending")
+                  .order_by(Reminder.fire_at)):
+            out.setdefault(r.obligation_id, r)  # at most ~3 pending per obligation, so this stays tiny
+    return out
+
+
+def ob_out(o: Obligation, db: Session, nxt_map: dict[int, Reminder] | None = None) -> dict:
+    nxt = (nxt_map if nxt_map is not None else next_reminders(db, [o.id])).get(o.id)
     return {"id": o.id, "kind": o.kind, "category": o.category, "payee_name": o.payee_name,
             "amount_paise": o.amount_paise, "due_day": o.due_day, "remind_offsets": o.remind_offsets,
             "upi_id": o.upi_id, "active": o.active, "version": o.version,
@@ -228,7 +237,8 @@ def list_obligations(user: User = Depends(current_user), db: Session = Depends(g
     rows = q.order_by(Obligation.id).limit(limit + 1).all()
     has_more = len(rows) > limit
     rows = rows[:limit]
-    return {"items": [ob_out(o, db) for o in rows], "next_cursor": rows[-1].id if has_more else None}
+    nxt = next_reminders(db, [o.id for o in rows])
+    return {"items": [ob_out(o, db, nxt) for o in rows], "next_cursor": rows[-1].id if has_more else None}
 
 
 @app.get("/v1/obligations/{ob_id}")
@@ -309,9 +319,12 @@ def payment_history(ob_id: int, user: User = Depends(current_user), db: Session 
 @app.get("/v1/reminders/upcoming")
 def upcoming(user: User = Depends(current_user), db: Session = Depends(get_db),
              days: int = Query(30, ge=1, le=62)):
+    horizon_date = date.fromordinal(now_utc().date().toordinal() + days)
     rows = (db.query(Reminder, Obligation).join(Obligation, Obligation.id == Reminder.obligation_id)
-            .filter(Reminder.user_id == user.id, Reminder.status == "pending").order_by(Reminder.fire_at).all())
-    horizon = now_utc().date().toordinal() + days
+            .filter(Reminder.user_id == user.id, Reminder.status == "pending",
+                    Reminder.due_date <= horizon_date)          # filter in SQL, served by ix_reminders_user
+            .order_by(Reminder.fire_at).limit(500).all())
+    horizon = horizon_date.toordinal()
     items = [{"reminder_id": r.id, "obligation_id": o.id, "payee_name": o.payee_name, "category": o.category,
               "amount_paise": o.amount_paise, "due_date": r.due_date.isoformat(),
               "fire_at": r.fire_at.isoformat() + "Z"} for r, o in rows if r.due_date.toordinal() <= horizon]

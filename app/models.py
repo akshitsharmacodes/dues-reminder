@@ -61,6 +61,7 @@ class Reminder(Base):
     __table_args__ = (
         UniqueConstraint("obligation_id", "cycle", "offset_days"),   # dedupe guarantee
         Index("ix_reminders_due", "status", "fire_at"),              # scheduler's hot index
+        Index("ix_reminders_user", "user_id", "status", "due_date"),  # dashboard "upcoming" query
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     obligation_id: Mapped[int] = mapped_column(ForeignKey("obligations.id"), index=True)
@@ -85,6 +86,14 @@ class IdempotencyKey(Base):
 
 
 def make_session_factory(url: str = "sqlite:///./dues.db"):
-    engine = create_engine(url, connect_args={"check_same_thread": False} if url.startswith("sqlite") else {})
+    """SQLite for the demo; set DATABASE_URL to Postgres in production (Render/Neon/RDS)."""
+    if url.startswith("postgres://"):  # Render/Heroku style URL -> SQLAlchemy + psycopg3 driver
+        url = "postgresql+psycopg://" + url[len("postgres://"):]
+    elif url.startswith("postgresql://"):
+        url = "postgresql+psycopg://" + url[len("postgresql://"):]
+    if url.startswith("sqlite"):
+        engine = create_engine(url, connect_args={"check_same_thread": False})
+    else:  # pooled connections; pre_ping drops dead ones after DB failover
+        engine = create_engine(url, pool_size=10, max_overflow=20, pool_pre_ping=True, pool_recycle=1800)
     Base.metadata.create_all(engine)
     return sessionmaker(bind=engine, expire_on_commit=False)

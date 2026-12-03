@@ -63,6 +63,17 @@ def claim_due(db: Session, now: datetime, batch: int = 500) -> list[int]:
     Postgres:  SELECT id ... WHERE status='pending' AND fire_at<=now()
                ORDER BY fire_at LIMIT 500 FOR UPDATE SKIP LOCKED
     SQLite (demo): compare-and-set UPDATE per row; rowcount==1 means we won it."""
+    claimable = ((Reminder.status == "pending") |
+                 ((Reminder.status == "processing") & (Reminder.locked_until < now)))  # crashed worker's lease expired
+    if db.bind.dialect.name == "postgresql":
+        # one round trip: lock up to `batch` due rows, skipping rows another dispatcher already holds
+        ids = [i for (i,) in db.query(Reminder.id).filter(claimable, Reminder.fire_at <= now)
+               .order_by(Reminder.fire_at).limit(batch).with_for_update(skip_locked=True).all()]
+        if ids:
+            db.execute(update(Reminder).where(Reminder.id.in_(ids))
+                       .values(status="processing", locked_until=now + LEASE))
+        db.commit()
+        return ids
     ids = [i for (i,) in db.query(Reminder.id)
            .filter(((Reminder.status == "pending") |
                     ((Reminder.status == "processing") & (Reminder.locked_until < now))),  # crashed worker

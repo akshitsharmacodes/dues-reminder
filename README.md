@@ -2,7 +2,29 @@
 
 **Akshit Sharma**: R1 submission for Founding Dev, Doppel
 
-The product reminds a household to pay **staff salaries** (cook, cleaner, driver, dog-walker) and **monthly bills** (rent, electricity) on time. Alongside this write-up I have built a working backend in this repo. It has a REST API, a scheduler and sender worker, and 22 automated tests.
+The product reminds a household to pay **staff salaries** (cook, cleaner, driver, dog-walker) and **monthly bills** (rent, electricity) on time. Alongside this write-up I have built a working backend in this repo. It has a REST API, a scheduler and sender worker, email delivery through Resend, a small web UI, and 26 automated tests.
+
+
+**Live demo:** https://dues-reminder.onrender.com (UI) · https://dues-reminder.onrender.com/docs (interactive API). It runs on Render's free tier, so the first load may take ~50s.
+> **Demo note:** users sign in with **email only** (no password or OTP) so reminders can be emailed for free. Production would use phone + OTP and WhatsApp/SMS.
+
+## TL;DR: the five questions, answered
+
+| # | They asked | My answer (one line) | Where in code |
+|---|---|---|---|
+| 1 | **CRUD** | One `obligations` table for salaries *and* bills. Idempotent create (`Idempotency-Key`), optimistic-locked update (`If-Match: version` → 409), soft delete (keeps history), keyset pagination, money as integer paise. | `app/main.py` (obligations CRUD), `app/models.py` |
+| 2 | **APIs** | `POST /v1/users`, `POST /v1/auth/login`, `POST/GET/PATCH/DELETE /v1/obligations`, `POST/GET /v1/obligations/{id}/payments` (mark paid → cancels the rest of that month's reminders and schedules next month), `GET /v1/reminders/upcoming` (home screen), `POST /v1/reminders/test`. Every error uses one JSON envelope. | `app/main.py` |
+| 3 | **Services** | Postgres (constraints, transactions, `SKIP LOCKED`), Redis (idempotency keys, rate limits), SQS (absorbs the 9 AM spike), FCM / WhatsApp Cloud API / MSG91 / **Resend (email, live in this demo)**, Render (hosting). | §7 below |
+| 4 | **Scheduling** | Reminders are **rows with `fire_at`**, not cron jobs. Only the current month is materialised. Dispatchers claim due rows with `FOR UPDATE SKIP LOCKED` plus a 5-min lease, then send. Sending retries with backoff (2/4/8/16 min), and after 5 failures the reminder goes to a dead-letter queue. A paid-check runs just before sending. Mark-paid rolls the schedule to next month. | `app/worker.py`, `app/scheduling.py` |
+| 5 | **Validation & errors** | Pydantic validates at the edge (category enum, amount 1 paisa – ₹10L, due day 1–31 clamped to month length, offsets 0–15 and unique, reminder time 6:00–22:59, valid IANA timezone, email format). Errors are 401/404 (not 403, so we don't leak that data exists)/409 conflict/422 with per-field messages; 502 when the provider fails. | `app/main.py` schemas + handlers |
+
+### Built for 1M users (what's already in the code)
+- **Postgres-ready:** set `DATABASE_URL` and the same code runs on Postgres with a connection pool (`pool_pre_ping`, so dead connections after a failover are dropped). The dispatcher uses a single `SELECT … FOR UPDATE SKIP LOCKED LIMIT 500` + bulk `UPDATE`, so many dispatchers run in parallel without double-claiming.
+- **Indexes match the hot queries:** `(status, fire_at)` for the scheduler, `(user_id, status, due_date)` for the home screen, `UNIQUE(obligation_id, cycle, offset_days)` so a reminder can never be duplicated, `UNIQUE(obligation_id, cycle)` so a month can't be paid twice.
+- **No N+1 queries:** the list endpoint fetches every obligation's next reminder in **one** query. The "upcoming" query filters the 30-day window in SQL and caps rows.
+- **Bounded storage:** only the current cycle's reminders exist (~15M rows/month). Old months can be partitioned by month and dropped or archived.
+- **Spike handling:** batch claims of 500 rows, a lease so a crashed worker's rows come back, retries with backoff, and send-time re-checks so a paid bill is never nagged.
+- **Next steps at real scale:** split the dispatcher and sender behind SQS, run senders on autoscaling, add a per-provider token bucket in Redis, shard reminders by `user_id`, and add ±5 min jitter to flatten the 9 AM peak.
 
 ---
 
@@ -173,11 +195,11 @@ Not built but planned: `POST /v1/devices` (FCM/APNs tokens), `POST /v1/reminders
 - `app/scheduling.py`: pure date logic: month clamping, timezone → UTC, cycle creation
 - `app/main.py`: FastAPI with all the endpoints above, validation, error envelope, idempotency, optimistic locking, soft delete
 - `app/worker.py`: claim (atomic compare-and-set; `SKIP LOCKED` in Postgres), re-check, send, retry with backoff, roll forward. Message includes a UPI pay link.
-- `tests/test_flow.py`: **22 tests**: Feb-31 clamping, timezone math, validation cases, idempotent create, version conflict, cross-user isolation, soft delete, mark-paid roll-forward, no double-send, skip-if-paid-after-queued, retry with backoff.
+- `tests/test_flow.py`: **26 tests**: Feb-31 clamping, timezone math, validation cases, idempotent create, version conflict, cross-user isolation, soft delete, mark-paid roll-forward, no double-send, skip-if-paid-after-queued, retry with backoff, email login, reminder-minute timing, test-email endpoint.
 
 ```bash
 pip install -r requirements.txt
-pytest -q                          # 22 passed
+pytest -q                          # 26 passed
 uvicorn app.main:app --reload      # http://localhost:8000/docs
 python -m app.worker               # scheduler loop
 ```
